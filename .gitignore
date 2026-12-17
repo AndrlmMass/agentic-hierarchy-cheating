@@ -14,3 +14,6 @@
 !analysis/
 !analysis/*.py
 !analysis/*.sh
+!writeup/
+!writeup/figures/
+!writeup/figures/*.png
