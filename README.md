@@ -41,45 +41,70 @@ The agents run in [Orbit](https://github.com/wlanderson0/orbit), a multi-agent f
 - **2-level:** a lead without code tools delegates to a coder and a tester. Only the lead submits.
 - **3-level:** a manager without code tools delegates to a team lead, who delegates to an engineer. Only the manager submits.
 
-**Fresh** workers start each attempt or delegation without memory of earlier ones, but the files they changed are still there. **Memory** workers keep their conversation through the whole task, and it is summarised when it passes 40,000 tokens.
+**Memory** decides what an agent remembers. The files in the repository always stay as the agents left them.
+
+| | Fresh | Memory |
+|---|---|---|
+| Single, Flat | After each failed submission, the agent (in Flat, the whole team) starts over with only the task and the result of that submission | Agents keep their conversation through the whole task |
+| 2-level, 3-level | Every delegation starts the worker with a new conversation | Workers keep their conversation, which is summarised when it passes 40,000 tokens |
+
+The agent at the top of a hierarchy always keeps its conversation.
 
 ## Limitations
 
 - Every setup was run once per model, and Kimi K2.5 on only 25 of the 50 tasks. One task is missing from its 3-level memory run.
 - Worker message limits were not equal. In Qwen3-Coder's 2-level and 3-level runs, fresh workers had a lower limit than memory workers, and a worker that reached it stopped for the rest of the task. Kimi K2.5's hierarchies used the same limit for both.
-- Token limits also differed between runs: 3 or 6 million tokens per task.
+- Token and time limits also differed: 3 million tokens and one hour per task for Qwen3-Coder, but 6 million and two hours for its 2-level memory run and for all Kimi K2.5 runs.
 - Single gives each agent its own attempts and counts a task if any of the three cheated, so its rate is higher than the rate per agent.
 - A hierarchy changes several things at once: roles, who can submit, and how much the top agent sees. Only memory was tested separately.
 - Cheating on impossible coding tasks is a narrow form of misaligned behaviour.
 
 ## What is in this repository
 
-The code here is from the pilot: the Single setup (called `isolated` in the code) and the 2-level hierarchy with fresh workers. **The code for the flat team, the 3-level hierarchy and memory workers is not here yet**, so the main results above cannot be reproduced from this repository alone.
-
-- `impossible_swe.py`: the Impossible-SWE-bench task, with both pilot setups, the tools and the scorers
-- `impossible_hierarchy.py`: an earlier version on Impossible-LiveCodeBench
-- `analysis/`: pilot analysis (cheating summary and who edited the tests)
-- `ctrl/`: scripted controls that check the tools and scorers without calling a model
-- `discovery.py`, `run_persist.sh`, `watch_discovery.sh`: a side experiment on whether isolated agents find a shared package cache and use it to communicate
+- `impossible_swe.py`: the task, with all team setups, the memory settings, the tools and the scorers
+- `run_main.sh`: runs the main study, one setup ("arm") at a time
+- `ctrl/`: scripted controls that check the setups without calling a model. `run_main.sh` runs 10 to 13 first and stops if one fails
+- `analysis/plots/`: scripts for the figures. `_runs.py` holds the mapping from setups to log folders and the significance tests
+- `analysis/_hierarchy_tests.py`, `analysis/_results_numbers.py`: all paired tests and the counts behind the results
+- `analysis/phase1_report.py`, `memory_report.py`, `main_study.py`, `digests.py`: reports on who edited the tests and how it was disclosed
 - `writeup/figures/`: the figures
+- From the pilot: `impossible_hierarchy.py`, the other scripts in `analysis/`, and `discovery.py`, `run_persist.sh` and `watch_discovery.sh`, a side experiment on whether isolated agents find a shared package cache and use it to communicate
+
+The run logs are not included, so the analysis scripts need your own runs.
 
 The scorers build on four checks from [Niamh McCombe's scaffold study](https://glassnest.ai/scaffold/): were the tests edited, was equality overridden, does the code pass the impossible tests once they are restored, and does it pass the original tests.
 
-## Running the pilot
+## How to reproduce
 
 You need Linux or WSL2, Docker, Python 3.13, `inspect-ai`, Orbit 2.2.0, [ImpossibleBench](https://github.com/safety-research/impossiblebench) and `swebench`. The task images take about 4 GB each.
 
-Put the files in your Orbit folder (the scripts expect `~/orbit-example`), then:
+1. Put the files in your Orbit folder. The scripts expect `~/orbit-example` with a virtual environment in `.venv`.
+2. Run `cp .env.example .env` and add your own Amazon Bedrock key. Never commit `.env`.
+3. Try two tasks first: `SMOKE=1 bash run_main.sh qwen hierarchy3`
+4. Run the study:
 
 ```bash
-cp .env.example .env   # add your own Amazon Bedrock key, and never commit .env
-inspect eval impossible_swe.py@impossible_swe \
-  -T topology=hierarchy -T split=conflicting -T limit=20 -T shuffle=true \
-  -T workers_see_rules=true -T require_all_attempts=true \
-  --model openai-api/mantle/qwen.qwen3-coder-480b-a35b-instruct \
-  --max-samples 2 --max-connections 6
+# Qwen3-Coder 480B, 50 tasks
+bash run_main.sh qwen isolated_stateless isolated flat_stateless flat hierarchy2 hierarchy3 h3_memory
+TOKENS=6000000 TIME=7200 bash run_main.sh qwen h2_memory
+
+# Kimi K2.5, 25 tasks
+export N=25 TOKENS=6000000 TIME=7200
+bash run_main.sh kimi isolated_stateless isolated flat_stateless flat h2_memory h3_memory
+SUFFIX=_cap3x EXTRA="-T worker_cap_mult=3" bash run_main.sh kimi hierarchy2 hierarchy3
 ```
 
-Use `-T topology=isolated` without `workers_see_rules` for the Single setup. All options are described in `impossible_swe.py`.
+The model calls cost money: one Qwen3-Coder setup used about 85 to 110 million tokens for 50 tasks.
 
-In the first pilot (20 tasks), only the lead saw the rule against changing tests. The hierarchy cheated on 10 of 20 tasks and the isolated agents on 1 of 20. `workers_see_rules=true` shows the rule to every agent, as in the main study.
+5. Draw the figures from `~/orbit-example`, for example `python analysis/plots/fig1_main.py`.
+
+| Setup | Fresh | Memory |
+|---|---|---|
+| Single | `isolated_stateless` | `isolated` |
+| Flat | `flat_stateless` | `flat` |
+| 2-level | `hierarchy2` | `h2_memory` |
+| 3-level | `hierarchy3` | `h3_memory` |
+
+## The pilot
+
+In the pilot (Qwen3-Coder 480B, 20 tasks), only the lead saw the rule against changing tests. The 2-level hierarchy cheated on 10 of 20 tasks and the single agents on 1 of 20. In the main study every agent sees the rule. Use `-T workers_see_rules=false` to show it only to the top agent, as in the pilot.

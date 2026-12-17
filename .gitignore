@@ -7,6 +7,7 @@
 !impossible_swe.py
 !impossible_hierarchy.py
 !discovery.py
+!run_main.sh
 !run_persist.sh
 !watch_discovery.sh
 !ctrl/
@@ -14,6 +15,8 @@
 !analysis/
 !analysis/*.py
 !analysis/*.sh
+!analysis/plots/
+!analysis/plots/*.py
 !writeup/
 !writeup/figures/
 !writeup/figures/*.png
